@@ -1,0 +1,80 @@
+/*
+ * This file is part of the koala project with MIT License.
+ * Copyright (c) zhuguangxiang <zhuguangxiang@gmail.com>.
+ */
+
+/// N-dimensional tensors: the numeric core of the Koala ML stack.
+///
+/// `Tensor[T]` is an n-dimensional array of numbers of element type `T`, backed by
+/// a contiguous storage that lives outside the gc heap. The class is declared in
+/// `tensor.kl`, its kernels and storage are in `native/`. The factories (`torch.zeros`,
+/// `torch.ones`, `torch.full`, `torch.arange`, `torch.linspace`, `torch.from_list`,
+/// `torch.scalar`) are top-level functions of the package, used like PyTorch.
+///
+///     import "koala/torch"
+///
+///     let x = torch.linspace[float32](0.0, 10.0, 50)
+///     print(x.shape())
+///
+/// All element types of docs/koala_tensor.md §2.1 are supported: `bool`,
+/// `int8/16/32/64`, `uint8/16/32/64`, `float16`, `bfloat16`, `float32`, `float64`.
+/// Each factory is `@specialized(...)` over them with a per-dtype C kernel.
+
+link "koala_torch"
+
+// ---------------- factories ----------------
+//
+// Top-level functions of koala/torch, used like PyTorch: `import "koala/torch"` then
+// `torch.zeros(...)`, `torch.ones(...)`, etc. The element type defaults to float32
+// (`[U = float32]`), so `torch.zeros(2, 3)` works without an explicit type arg or
+// annotation. Each is `@specialized(...)` over every supported dtype and `@native`:
+// the clone '<factory>_<dtype>' binds to its C kernel in native/tensor_factory.c.
+// The `Tensor` class is in `tensor.kl`.
+
+/// Return a new tensor of the given shape filled with `0`.
+@specialized(float32, float64, float16, bfloat16, bool,
+            int8, int16, int32, int64, uint8, uint16, uint32, uint64)
+@native
+pub func zeros[U = float32](shape ...int) Tensor[U] {}
+
+/// Return a new tensor of the given shape filled with `1`.
+@specialized(float32, float64, float16, bfloat16, bool,
+            int8, int16, int32, int64, uint8, uint16, uint32, uint64)
+@native
+pub func ones[U = float32](shape ...int) Tensor[U] {}
+
+/// Return a new tensor of the given shape filled with `v`.
+@specialized(float32, float64, float16, bfloat16, bool,
+            int8, int16, int32, int64, uint8, uint16, uint32, uint64)
+@native
+pub func full[U = float32](v float64, shape ...int) Tensor[U] {}
+
+/// Return a 1-D tensor of the values in `[start, stop)` spaced by `step`.
+///
+/// Panic if `step` is `0`.
+@specialized(float32, float64, float16, bfloat16, bool,
+            int8, int16, int32, int64, uint8, uint16, uint32, uint64)
+@native
+pub func arange[U = float32](start float64, stop float64, step = 1.0) Tensor[U] {}
+
+/// Return a 1-D tensor of `num` values evenly spaced over `[start, stop]`, 50 by default.
+///
+/// Panic if `num` is negative.
+@specialized(float32, float64, float16, bfloat16, bool,
+            int8, int16, int32, int64, uint8, uint16, uint32, uint64)
+@native
+pub func linspace[U = float32](start float64, stop float64, num = 50) Tensor[U] {}
+
+/// Return a new tensor of the given shape holding the flat `data` in row-major order.
+///
+/// Without a shape the result is 1-D. Panic if the shape does not hold `data.len()` values.
+@specialized(float32, float64, float16, bfloat16, bool,
+            int8, int16, int32, int64, uint8, uint16, uint32, uint64)
+@native
+pub func from_list[U = float32](data list[float64], shape ...int) Tensor[U] {}
+
+/// Return a 0-dim tensor holding `v`.
+@specialized(float32, float64, float16, bfloat16, bool,
+            int8, int16, int32, int64, uint8, uint16, uint32, uint64)
+@native
+pub func scalar[U = float32](v float64) Tensor[U] {}

@@ -1,0 +1,301 @@
+// RUN: koala --test %s
+
+import "std/ut"
+import "koala/torch"
+
+// M4: broadcast iterator + element-wise arithmetic, ufuncs and in-place ops.
+// Lists compare by identity in koala, so a list result is checked through its
+// rendering: `format("{}", t.tolist())` is "[1, 2, 3]".
+
+// ---------------- arithmetic, tensor + tensor ----------------
+
+@test
+func test_tensor_add() {
+    let a = torch.from_list([1.0, 2.0, 3.0, 4.0], 2, 2)
+    let b = torch.from_list([10.0, 20.0, 30.0, 40.0], 2, 2)
+    let c = a + b
+    ut.assert_eq(format("{}", c.tolist()), "[11, 22, 33, 44]")
+    // out-of-place: the operands are untouched
+    ut.assert(a.at(0, 0) == 1.0)
+    ut.assert(b.at(0, 0) == 10.0)
+}
+
+@test
+func test_tensor_sub_mul_div() {
+    let a = torch.from_list([10.0, 20.0, 30.0])
+    let b = torch.from_list([1.0, 2.0, 3.0])
+    ut.assert_eq(format("{}", (a - b).tolist()), "[9, 18, 27]")
+    ut.assert_eq(format("{}", (a * b).tolist()), "[10, 40, 90]")
+    ut.assert_eq(format("{}", (a / b).tolist()), "[10, 10, 10]")
+}
+
+// ---------------- arithmetic, tensor + weak scalar ----------------
+
+@test
+func test_tensor_scalar_ops() {
+    let t = torch.from_list([1.0, 2.0, 3.0])
+    ut.assert_eq(format("{}", (t + 2.0).tolist()), "[3, 4, 5]")
+    ut.assert_eq(format("{}", (t - 1.0).tolist()), "[0, 1, 2]")
+    ut.assert_eq(format("{}", (t * 2.0).tolist()), "[2, 4, 6]")
+    ut.assert_eq(format("{}", (t / 2.0).tolist()), "[0.5, 1, 1.5]")
+}
+
+// a weak scalar narrows to the tensor dtype: 2.9 becomes 2 for an int tensor
+@test
+func test_tensor_scalar_narrows_to_int() {
+    let t = torch.ones[int64](3)
+    let c = t + 2.9
+    ut.assert_eq(format("{}", c), "Tensor([3, 3, 3], shape=(3), dtype=i64)")
+}
+
+// ---------------- broadcast ----------------
+
+// (2, 3) + (3,): the row vector is added to every row
+@test
+func test_tensor_broadcast_row() {
+    let a = torch.from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 2, 3)
+    let b = torch.from_list([10.0, 20.0, 30.0], 3)
+    let c = a + b
+    ut.assert_eq(format("{}", c.shape()), "[2, 3]")
+    ut.assert_eq(format("{}", c.tolist()), "[11, 22, 33, 14, 25, 36]")
+}
+
+// (2, 3) + (2, 1): the column vector is added to every column
+@test
+func test_tensor_broadcast_col() {
+    let a = torch.from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 2, 3)
+    let b = torch.from_list([10.0, 20.0], 2, 1)
+    let c = a + b
+    ut.assert_eq(format("{}", c.tolist()), "[11, 12, 13, 24, 25, 26]")
+}
+
+// (2, 1) + (1, 3): both operands grow to (2, 3)
+@test
+func test_tensor_broadcast_both() {
+    let a = torch.from_list([1.0, 2.0], 2, 1)
+    let b = torch.from_list([10.0, 20.0, 30.0], 1, 3)
+    let c = a + b
+    ut.assert_eq(format("{}", c.shape()), "[2, 3]")
+    ut.assert_eq(format("{}", c.tolist()), "[11, 21, 31, 12, 22, 32]")
+}
+
+// a 0-dim tensor broadcasts like a scalar but keeps the tensor path
+@test
+func test_tensor_broadcast_0dim() {
+    let a = torch.ones(2, 2)
+    let c = a * torch.scalar(3.0)
+    ut.assert_eq(format("{}", c.tolist()), "[3, 3, 3, 3]")
+
+    let d = torch.scalar(2.0) * torch.scalar(3.0)
+    ut.assert_eq(d.ndim(), 0)
+    ut.assert(d.item() == 6.0)
+}
+
+// empty tensors walk zero rows
+@test
+func test_tensor_ops_empty() {
+    let c = torch.zeros(0) + torch.zeros(0)
+    ut.assert_eq(c.numel(), 0)
+    let d = torch.zeros(2, 0) * 2.0
+    ut.assert_eq(format("{}", d.shape()), "[2, 0]")
+}
+
+// ---------------- neg ----------------
+
+@test
+func test_tensor_neg() {
+    let t = torch.from_list([1.0, -2.0])
+    ut.assert_eq(format("{}", t.neg().tolist()), "[-1, 2]")
+    let i = torch.from_list[int64]([-3.0, 4.0])
+    ut.assert_eq(format("{}", i.neg().tolist()), "[3, -4]")
+}
+
+// ---------------- ufuncs ----------------
+
+@test
+func test_tensor_exp_log() {
+    ut.assert_float_close(torch.scalar(0.0).exp().item(), 1.0, 1e-6)
+    ut.assert_float_close(torch.scalar(1.0).exp().item(), 2.718281828, 1e-6)
+    ut.assert_float_close(torch.scalar(1.0).log().item(), 0.0, 1e-6)
+    ut.assert_float_close(torch.scalar(2.718281828).log().item(), 1.0, 1e-6)
+}
+
+@test
+func test_tensor_sqrt() {
+    let t = torch.from_list([4.0, 9.0, 16.0])
+    ut.assert_eq(format("{}", t.sqrt().tolist()), "[2, 3, 4]")
+}
+
+@test
+func test_tensor_abs_relu() {
+    let t = torch.from_list([-1.5, 2.0])
+    ut.assert_eq(format("{}", t.abs().tolist()), "[1.5, 2]")
+    let r = torch.from_list([-1.0, 0.0, 2.0])
+    ut.assert_eq(format("{}", r.relu().tolist()), "[0, 0, 2]")
+}
+
+// abs/relu accept int dtypes; a uint64 above 2^53 must not round-trip via double
+@test
+func test_tensor_abs_relu_int() {
+    let i = torch.from_list[int64]([-3.0, 4.0])
+    ut.assert_eq(format("{}", i.abs().tolist()), "[3, 4]")
+    ut.assert_eq(format("{}", i.relu().tolist()), "[0, 4]")
+
+    // 2^60 + 1 is built with native integer arithmetic (odd, above 2^53)
+    let big = torch.full[uint64](1152921504606846976.0, 1)
+    let c = big + torch.scalar[uint64](1.0)
+    ut.assert(c.abs().at(0) == 1152921504606846977)
+}
+
+// bool is 0/1: abs and relu are the identity on it
+@test
+func test_tensor_abs_relu_bool() {
+    let t = torch.ones[bool](2)
+    ut.assert_eq(format("{}", t.abs().tolist()), "[true, true]")
+    ut.assert_eq(format("{}", t.relu().tolist()), "[true, true]")
+}
+
+@test
+func test_tensor_sigmoid_tanh() {
+    ut.assert_float_close(torch.scalar(0.0).sigmoid().item(), 0.5, 1e-6)
+    ut.assert_float_close(torch.scalar(0.0).tanh().item(), 0.0, 1e-6)
+    ut.assert_float_close(torch.scalar(1.0).tanh().item(), 0.761594156, 1e-6)
+}
+
+// ---------------- other dtypes ----------------
+
+@test
+func test_tensor_ops_f64() {
+    let a = torch.from_list[float64]([1.5, 2.5])
+    let c = a + 0.5
+    ut.assert_eq(format("{}", c), "Tensor([2., 3.], shape=(2), dtype=f64)")
+}
+
+@test
+func test_tensor_ops_f16_bf16() {
+    let a = torch.ones[float16](2)
+    let c = a + a
+    ut.assert_eq(format("{}", c), "Tensor([2., 2.], shape=(2), dtype=f16)")
+
+    let b = torch.ones[bfloat16](2) * 3.0
+    ut.assert_eq(format("{}", b), "Tensor([3., 3.], shape=(2), dtype=bf16)")
+}
+
+// int64 arithmetic keeps full precision: 2^53 + 1 is not representable in double
+@test
+func test_tensor_ops_i64_precision() {
+    let a = torch.full[int64](9007199254740992.0, 2)
+    let c = a + torch.scalar[int64](1.0)
+    ut.assert(c.at(0) == 9007199254740993)
+}
+
+// integer division truncates toward zero
+@test
+func test_tensor_ops_int_div() {
+    ut.assert((torch.scalar[int64](7.0) / torch.scalar[int64](2.0)).item() == 3)
+    ut.assert((torch.scalar[int64](-7.0) / torch.scalar[int64](2.0)).item() == -3)
+}
+
+// unsigned arithmetic wraps: (200 + 100) mod 256 == 44
+@test
+func test_tensor_ops_u8_wrap() {
+    let a = torch.full[uint8](200.0, 2)
+    let b = torch.full[uint8](100.0, 2)
+    let c = a + b
+    ut.assert(c.at(0) == 44)
+}
+
+// float division by zero follows IEEE-754: +inf, no panic
+@test
+func test_tensor_ops_float_div_zero() {
+    let c = torch.ones(1) / 0.0
+    ut.assert(c.at(0) > 1e30)
+}
+
+// ---------------- in-place ----------------
+
+// += writes into self and returns it: an alias sees the update
+@test
+func test_tensor_iadd() {
+    var t = torch.ones(3)
+    let alias = t
+    t += 2.0
+    ut.assert_eq(format("{}", t.tolist()), "[3, 3, 3]")
+    ut.assert(alias.at(0) == 3.0)
+}
+
+@test
+func test_tensor_isub_imul_idiv() {
+    var t = torch.full(10.0, 3)
+    t -= 1.0
+    t *= 2.0
+    t /= 3.0
+    ut.assert_eq(format("{}", t.tolist()), "[6, 6, 6]")
+}
+
+// the rhs broadcasts to the shape of self
+@test
+func test_tensor_iadd_broadcast() {
+    var m = torch.zeros(2, 3)
+    m += torch.from_list([1.0, 2.0, 3.0], 3)
+    ut.assert_eq(format("{}", m.tolist()), "[1, 2, 3, 1, 2, 3]")
+
+    var a = torch.ones(3)
+    a += a
+    ut.assert_eq(format("{}", a.tolist()), "[2, 2, 2]")
+}
+
+@test
+func test_tensor_fill_zero() {
+    let t = torch.zeros(2, 2)
+    let alias = t
+    t.fill_(2.5)
+    ut.assert_eq(format("{}", t.tolist()), "[2.5, 2.5, 2.5, 2.5]")
+    // fill_ returns self
+    ut.assert(alias.at(0, 0) == 2.5)
+    t.zero_()
+    ut.assert_eq(format("{}", t.tolist()), "[0, 0, 0, 0]")
+}
+
+// ---------------- panics ----------------
+
+@should_panic("add: shapes [2, 3] and [4] are not broadcastable")
+func test_tensor_add_broadcast_panic() {
+    print(torch.zeros(2, 3) + torch.zeros(4))
+}
+
+@should_panic("iadd: shapes [2, 3] and [4] are not broadcastable")
+func test_tensor_iadd_broadcast_panic() {
+    var t = torch.zeros(2, 3)
+    t += torch.zeros(4)
+    print(t)
+}
+
+// the broadcast succeeds but grows the shape: in-place must refuse
+@should_panic("iadd: cannot broadcast shape [1, 2, 3] to [2, 3]")
+func test_tensor_iadd_grow_panic() {
+    var t = torch.zeros(2, 3)
+    t += torch.zeros(1, 2, 3)
+    print(t)
+}
+
+@should_panic("add: not supported for bool tensors")
+func test_tensor_bool_add_panic() {
+    let a = torch.ones[bool](2)
+    print(a + a)
+}
+
+@should_panic("neg: not supported for bool tensors")
+func test_tensor_bool_neg_panic() {
+    print(torch.ones[bool](2).neg())
+}
+
+@should_panic("exp: only floating-point dtypes are supported, got i64")
+func test_tensor_exp_int_panic() {
+    print(torch.ones[int64](2).exp())
+}
+
+@should_panic("div: division by zero")
+func test_tensor_int_div_zero_panic() {
+    print(torch.ones[int64](2) / torch.zeros[int64](2))
+}

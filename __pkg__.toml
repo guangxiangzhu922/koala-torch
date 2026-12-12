@@ -1,0 +1,29 @@
+[package]
+name = "koala/torch"
+version = "0.1.0"
+description = "N-dimensional tensors: the numeric core of the Koala ML stack"
+dependencies = []
+natives = []
+
+[native]
+name = "koala_torch"
+sources = [
+    "native/tensorobj.c",
+    "native/tensor_factory.c",
+    "native/tensor_create.c",
+    "native/tensor_dtype.c",
+    "native/tensor_format.c",
+    "native/tensor_iter.c",
+    "native/tensor_ops.c",
+    "native/cpu/cpu_backend.c",
+    "native/cpu/cpu_kernels.c",
+    "native/cpu/device_cpu.c",
+    "native/backend/torch.c",
+    "native/npu/npu_backend.c",
+    "native/storage.c",
+    "native/device.c",
+]
+includes = ["native"]
+# -fwrapv: signed integer overflow wraps (PyTorch semantics)
+cflags = ["-O2", "-fwrapv", "-pthread"]
+ldflags = ["-ldl", "-pthread"]
